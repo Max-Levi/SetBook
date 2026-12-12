@@ -2222,7 +2222,7 @@
         <section id="help-pdf">
           <h3>5. Making PDFs</h3>
           <ul>
-            <li><strong>Performance PDF</strong> — one page per section, sized for your device (iPad, iPhone, Android, or paper), portrait or landscape, dark or light, with a tappable table of contents and section navigation. Made for a tablet on a music stand and Bluetooth page-turner pedals.</li>
+            <li><strong>Performance PDF</strong> — one page per section, sized for your device (iPad, iPhone, Android, or paper), portrait or landscape, dark or light, with a black-and-white branded contents page and button-style navigation throughout. Song title pages have an extra-large <strong>&lt;&lt; Contents</strong> button so it is easy to back out of a song; chord and lyric pages use a smaller Contents button, with previous/next-section buttons at the bottom. Made for a tablet on a music stand and Bluetooth page-turner pedals.</li>
             <li><strong>Print-Friendly PDF</strong> — a clean continuous document with page numbers, for paper.</li>
             <li><strong>Choose your songs:</strong> the whole library, a <strong>setlist</strong>, or tick them off yourself — <strong>Ready only</strong> grabs your gig-ready songs in one tap. A setlist carries its own song <em>order</em> and set labels (Set 1, Encore…) into the PDF's contents.</li>
             <li>The dialog shows a <strong>live preview</strong> of the PDF as you change options or songs — what you see is the file you'll get. It always fits the window without scrolling. <strong>&darr; Download PDF</strong> saves it; <strong>Share PDF&hellip;</strong> sends it straight to Books, Mail, Messages, or wherever you keep your charts.</li>
@@ -11850,6 +11850,50 @@ async function generatePerformancePdf(mode, deviceId, orientationId, selectedGro
 
   const fillBg = () => { doc.setFillColor(...palette.bg); doc.rect(0, 0, PAGE_W, PAGE_H, 'F'); };
 
+  // PDF navigation reads as controls, not bare text: every tappable link
+  // gets the same quiet rounded-button surface, and the visible surface is
+  // exactly the link's tap target. The contents additionally uses a strict
+  // black-and-white treatment (inverted in dark mode) with the SetBook
+  // open-book mark, so the set list has a recognizable branded front page
+  // without introducing another color into the performance pages.
+  const pdfInk = isDark ? [255,255,255] : [0,0,0];
+  const pdfPaper = isDark ? [0,0,0] : [255,255,255];
+  const pdfButtonFill = isDark ? [38,38,42] : [244,244,244];
+  const pdfButtonBorder = isDark ? [104,104,110] : [168,168,168];
+  const drawButtonSurface = (x, y, w, h, radius = sc(10), fill = pdfButtonFill, border = pdfButtonBorder) => {
+    doc.setFillColor(...fill);
+    doc.setDrawColor(...border);
+    doc.setLineWidth(Math.max(0.75, sc(1)));
+    doc.roundedRect(x, y, w, h, radius, radius, 'FD');
+  };
+  const drawButtonLink = (x, y, w, h, pageNumber, radius = sc(10)) => {
+    drawButtonSurface(x, y, w, h, radius);
+    doc.link(x, y, w, h, { pageNumber });
+  };
+  const fitPdfText = (text, maxW) => {
+    let out = String(text || '');
+    if (doc.getTextWidth(out) <= maxW) return out;
+    while (out.length > 1 && doc.getTextWidth(out + '\u2026') > maxW) out = out.slice(0, -1);
+    return out + '\u2026';
+  };
+  const drawSetBookMark = (x, y, w, h, color) => {
+    const sx = w / 44, sy = h / 36;
+    const pt = (dx, dy) => [dx * sx, dy * sy];
+    doc.setDrawColor(...color);
+    doc.setLineWidth(Math.max(1.2, h * 0.1));
+    doc.setLineCap('round');
+    doc.setLineJoin('round');
+    doc.lines([
+      [...pt(-7, -5.5), ...pt(-14, -5.5), ...pt(-18, -3)],
+      pt(0, 22.5),
+      [...pt(4, -2.5), ...pt(11, -2.5), ...pt(18, 3.5)],
+      [...pt(7, -6), ...pt(14, -6), ...pt(18, -3.5)],
+      pt(0, -22.5),
+      [...pt(-4, -2.5), ...pt(-11, -2.5), ...pt(-18, 3)],
+    ], x + 22 * sx, y + 9 * sy, [1, 1], 'S', true);
+    doc.line(x + 22 * sx, y + 9 * sy, x + 22 * sx, y + 32 * sy);
+  };
+
   // large-print tiers (lyric/chord point size, both rows share one size),
   // scaled to this device's page size. A fixed, coarse list of sizes keeps
   // pages visually consistent; the per-song unification below then settles
@@ -11993,21 +12037,49 @@ async function generatePerformancePdf(mode, deviceId, orientationId, selectedGro
   for (let tp = 0; tp < numTocPages; tp++){
     if (tp > 0) doc.addPage();
     fillBg();
-    doc.setTextColor(...palette.text);
+    // Black-and-white branded masthead: black band / white mark and type in
+    // light mode, inverted in dark mode. The project (or set-list) name
+    // remains the headline; "SETBOOK" is the small brand line above it.
+    const tocBandX = MARGIN;
+    const tocBandY = sc(24);
+    const tocBandW = PAGE_W - 2 * MARGIN;
+    const tocBandH = sc(76);
+    doc.setFillColor(...pdfInk);
+    doc.roundedRect(tocBandX, tocBandY, tocBandW, tocBandH, sc(14), sc(14), 'F');
+    const tocNarrow = tocBandW < sc(360);
+    drawSetBookMark(
+      tocBandX + sc(tocNarrow ? 12 : 16), tocBandY + sc(tocNarrow ? 22 : 18),
+      sc(tocNarrow ? 36 : 48), sc(tocNarrow ? 29 : 39), pdfPaper
+    );
+    const tocHeadX = tocBandX + sc(tocNarrow ? 60 : 78);
+    const tocHeadW = tocBandW - sc(tocNarrow ? 72 : 94);
+    doc.setTextColor(...pdfPaper);
+    doc.setFont('helvetica','bold'); doc.setFontSize(sc(10));
+    doc.text('SETBOOK', tocHeadX, tocBandY + sc(24));
+    if (tp > 0){
+      doc.setFont('helvetica','normal'); doc.setFontSize(sc(10));
+      doc.text(`Page ${tp + 1} of ${numTocPages}`, tocBandX + tocBandW - sc(16), tocBandY + sc(24), { align:'right' });
+    }
+    doc.setFont('helvetica','bold');
+    let tocTitleSize = sc(25);
+    doc.setFontSize(tocTitleSize);
+    const tocTitle = tp === 0 ? (state.projectName || 'Set List') : 'Contents';
+    while (tocTitleSize > sc(13) && doc.getTextWidth(tocTitle) > tocHeadW){
+      tocTitleSize -= Math.max(1, sc(1));
+      doc.setFontSize(tocTitleSize);
+    }
+    doc.text(fitPdfText(tocTitle, tocHeadW), tocHeadX, tocBandY + sc(58));
     if (tp === 0){
-      doc.setFont('helvetica','bold'); doc.setFontSize(sc(26));
-      doc.text(state.projectName || 'Set List', MARGIN, sc(55));
-      doc.setFont('helvetica','normal'); doc.setFontSize(sc(11));
+      doc.setFont('helvetica','normal');
+      let tocSubSize = sc(11);
+      doc.setFontSize(tocSubSize);
+      const tocSub = `Formatted for ${device.label} \u2014 ${landscape ? 'Landscape' : 'Portrait'} \u2014 ${isDark ? 'Dark mode' : 'Light mode'}`;
+      while (tocSubSize > sc(7) && doc.getTextWidth(tocSub) > tocBandW){
+        tocSubSize -= Math.max(1, sc(1));
+        doc.setFontSize(tocSubSize);
+      }
       doc.setTextColor(...palette.muted);
-      doc.text(
-        `Formatted for ${device.label} \u2014 ${landscape ? 'Landscape' : 'Portrait'} \u2014 ${isDark ? 'Dark mode' : 'Light mode'}`,
-        MARGIN, sc(74)
-      );
-    } else {
-      // continuation pages get a small header so they still read as the contents
-      doc.setFont('helvetica','bold'); doc.setFontSize(sc(16));
-      doc.setTextColor(...palette.muted);
-      doc.text(`Contents \u00b7 page ${tp + 1} of ${numTocPages}`, MARGIN, sc(55));
+      doc.text(fitPdfText(tocSub, tocBandW), MARGIN, sc(114));
     }
     const startIdx = tp * rowsPerTocPage;
     const endIdx = Math.min(songs.length, startIdx + rowsPerTocPage);
@@ -12017,59 +12089,77 @@ async function generatePerformancePdf(mode, deviceId, orientationId, selectedGro
       const meta = songMeta.get(s.group.id);
       const label = s.group.name || 'Untitled Song';
       const rowTop = y;
+      // Each contents row is a full-width monochrome button. The visible
+      // rounded surface and the tap target are the same rectangle.
+      const rowX = MARGIN;
+      const rowY = rowTop + sc(3);
+      const rowW = PAGE_W - 2 * MARGIN;
+      const rowH = TOC_ROW_H - sc(6);
+      const rowTextX = rowX + sc(12);
+      drawButtonSurface(
+        rowX, rowY, rowW, rowH, sc(9),
+        isDark ? [31,31,35] : [247,247,247],
+        isDark ? [112,112,118] : [150,150,150]
+      );
+      doc.link(rowX, rowY, rowW, rowH, { pageNumber: meta.firstPageNumber });
       // the baseline sits near the bottom of the tall row so the tap
       // target gets padding above the text as well as below it
       const baseY = rowTop + TOC_ROW_H - sc(14);
       // Set-list export: mark rows where a labelled segment ("Set 1",
-      // "Encore"…) begins — small accent text under the title line so
+      // "Encore"…) begins — small monochrome text above the title line so
       // band members can spot segment boundaries at a glance.
       const partLabel = pdfSetlist ? setlistPartAt(pdfSetlist, i) : null;
       const startsPart = !!(pdfSetlist && pdfSetlist.parts.some(p => p.startIndex === i));
       if (startsPart && partLabel){
         doc.setFont('helvetica','bold'); doc.setFontSize(sc(10));
-        doc.setTextColor(...palette.accent);
-        let partTxt = partLabel.toUpperCase();
-        const maxPartW = PAGE_W - 2 * MARGIN;
-        while (partTxt.length > 1 && doc.getTextWidth(partTxt + '\u2026') > maxPartW){ partTxt = partTxt.slice(0, -1); }
-        doc.text(partTxt + (partTxt.length < partLabel.toUpperCase().length ? '\u2026' : ''), MARGIN, rowTop + sc(12));
+        doc.setTextColor(...pdfInk);
+        doc.text(
+          fitPdfText(partLabel.toUpperCase(), rowW - sc(28)),
+          rowTextX, rowTop + sc(12)
+        );
       }
-      // right-aligned page indicator: tappable, jumps to the song's title page.
-      // Its left edge reserves space first, so a long title + artist never
-      // runs into it — the artist is trimmed with an ellipsis when needed.
+      // Page indicator as a black/white pill. Its left edge reserves space
+      // first, so a long title + artist never runs into it — the artist is
+      // trimmed with an ellipsis when needed.
       const pageLabel = String(meta.firstPageNumber);
       doc.setFont('helvetica','bold'); doc.setFontSize(sc(15));
-      const pageNumLeft = PAGE_W - MARGIN - doc.getTextWidth(pageLabel);
-      doc.setFont('helvetica','bold'); doc.setFontSize(startsPart ? sc(15) : sc(18));
-      doc.setTextColor(...palette.text);
-      // long titles trim with an ellipsis before they can run into the
-      // page indicator — same treatment the artist already gets
-      let titleTxt = label;
-      const maxTitleW = pageNumLeft - sc(8) - MARGIN;
-      if (doc.getTextWidth(titleTxt) > maxTitleW){
-        let titleTrimmed = false;
-        while (titleTxt.length > 1 && doc.getTextWidth(titleTxt + '\u2026') > maxTitleW){ titleTxt = titleTxt.slice(0, -1); titleTrimmed = true; }
-        if (titleTrimmed) titleTxt += '\u2026';
+      const pagePillW = doc.getTextWidth(pageLabel) + sc(18);
+      const pagePillH = sc(23);
+      const pagePillX = rowX + rowW - sc(10) - pagePillW;
+      const pagePillY = rowTop + (TOC_ROW_H - pagePillH) / 2;
+      const pageNumLeft = pagePillX;
+      let rowTitleSize = startsPart ? sc(15) : sc(18);
+      doc.setFont('helvetica','bold'); doc.setFontSize(rowTitleSize);
+      doc.setTextColor(...pdfInk);
+      // Long titles shrink a little before they trim, so narrow phone
+      // contents stay readable; the page pill still reserves its space.
+      const maxRowTitleW = pageNumLeft - sc(8) - rowTextX;
+      while (rowTitleSize > sc(13) && doc.getTextWidth(label) > maxRowTitleW){
+        rowTitleSize -= Math.max(1, sc(1));
+        doc.setFontSize(rowTitleSize);
       }
-      doc.textWithLink(titleTxt, MARGIN, baseY, { pageNumber: meta.firstPageNumber });
+      const titleTxt = fitPdfText(label, maxRowTitleW);
+      doc.textWithLink(titleTxt, rowTextX, baseY, { pageNumber: meta.firstPageNumber });
       const labelW = doc.getTextWidth(titleTxt);
       if (displayArtists(s.group)){
         let artistTxt = '— ' + displayArtists(s.group);
         doc.setFont('helvetica','normal'); doc.setFontSize(sc(12));
-        doc.setTextColor(...palette.muted);
-        const maxArtistW = pageNumLeft - sc(8) - (MARGIN + labelW + sc(10));
+        doc.setTextColor(...(isDark ? [170,170,170] : [105,105,105]));
+        const maxArtistW = pageNumLeft - sc(8) - (rowTextX + labelW + sc(10));
         if (maxArtistW > doc.getTextWidth('…')){
-          let trimmed = false;
-          while (artistTxt.length > 1 && doc.getTextWidth(artistTxt + '…') > maxArtistW){ artistTxt = artistTxt.slice(0, -1); trimmed = true; }
-          if (trimmed) artistTxt += '…';
-          doc.text(artistTxt, MARGIN + labelW + sc(10), baseY);
+          artistTxt = fitPdfText(artistTxt, maxArtistW);
+          doc.text(artistTxt, rowTextX + labelW + sc(10), baseY);
         }
         // no room even for an ellipsis: the artist is dropped, the title stays
       }
+      doc.setFillColor(...pdfInk);
+      doc.roundedRect(pagePillX, pagePillY, pagePillW, pagePillH, pagePillH / 2, pagePillH / 2, 'F');
       doc.setFont('helvetica','bold'); doc.setFontSize(sc(15));
-      doc.setTextColor(...palette.accent);
-      doc.textWithLink(pageLabel, PAGE_W - MARGIN, baseY, { align:'right', pageNumber: meta.firstPageNumber });
-      // the whole row is the tap target — full width, nearly full row height
-      doc.link(MARGIN, rowTop + sc(3), PAGE_W - 2 * MARGIN, TOC_ROW_H - sc(6), { pageNumber: meta.firstPageNumber });
+      doc.setTextColor(...pdfPaper);
+      doc.textWithLink(
+        pageLabel, pagePillX + pagePillW / 2, pagePillY + pagePillH / 2 + sc(5),
+        { align:'center', pageNumber: meta.firstPageNumber }
+      );
       y += TOC_ROW_H;
     }
     // When the contents run to several pages, bottom-of-page prev/next
@@ -12086,31 +12176,36 @@ async function generatePerformancePdf(mode, deviceId, orientationId, selectedGro
       const drawTocArrow = (cx, dir) => {
         // vector triangle (not a font glyph) so it renders identically in
         // every PDF viewer, even when the embedded font fails to load
-        doc.setFillColor(...palette.accent);
+        doc.setFillColor(...pdfInk);
         if (dir < 0) doc.triangle(cx - tocArrowHW, tocArrowCy, cx + tocArrowHW, tocArrowCy - tocArrowHH, cx + tocArrowHW, tocArrowCy + tocArrowHH, 'F');
         else doc.triangle(cx + tocArrowHW, tocArrowCy, cx - tocArrowHW, tocArrowCy - tocArrowHH, cx - tocArrowHW, tocArrowCy + tocArrowHH, 'F');
       };
-      const tocNavLinkRect = (x, w, pageNumber) => {
-        doc.link(x - sc(8), tocNavY - tocNavSize * 1.6, w + sc(16), tocNavSize * 2.2, { pageNumber });
+      const tocNavButton = (x, w, pageNumber) => {
+        const bx = x - sc(8);
+        const by = tocNavY - tocNavSize * 1.6;
+        const bw = w + sc(16);
+        const bh = tocNavSize * 2.2;
+        drawButtonLink(bx, by, bw, bh, pageNumber, bh / 2);
       };
       doc.setFont('helvetica','bold');
       doc.setFontSize(tocNavSize);
-      doc.setTextColor(...palette.accent);
       if (tp > 0){
         const prevLabel = 'prev';
         const prevW = doc.getTextWidth(prevLabel);
         const prevX = MARGIN + tocArrowHW * 2 + tocNavGap;
+        tocNavButton(MARGIN, tocArrowHW * 2 + tocNavGap + prevW, tp);
         drawTocArrow(MARGIN + tocArrowHW, -1);
+        doc.setTextColor(...pdfInk);
         doc.textWithLink(prevLabel, prevX, tocNavY, { pageNumber: tp });
-        tocNavLinkRect(MARGIN, tocArrowHW * 2 + tocNavGap + prevW, tp);
       }
       if (tp < numTocPages - 1){
         const nextLabel = 'next';
         const nextW = doc.getTextWidth(nextLabel);
         const nextX = PAGE_W - MARGIN - tocArrowHW * 2 - tocNavGap - nextW;
+        tocNavButton(nextX, nextW + tocNavGap + tocArrowHW * 2, tp + 2);
         drawTocArrow(PAGE_W - MARGIN - tocArrowHW, 1);
+        doc.setTextColor(...pdfInk);
         doc.textWithLink(nextLabel, nextX, tocNavY, { pageNumber: tp + 2 });
-        tocNavLinkRect(nextX - tocArrowHW * 2 - tocNavGap, nextW + tocArrowHW * 2 + tocNavGap, tp + 2);
       }
     }
   }
@@ -12126,11 +12221,20 @@ async function generatePerformancePdf(mode, deviceId, orientationId, selectedGro
     const meta = songMeta.get(p.song.group.id);
 
     if (p.type === 'title'){
-      doc.setFont('helvetica','bold'); doc.setFontSize(sc(16));
+      // Title pages have room to spare, so this is deliberately much
+      // larger than the section-page button: bigger type and a broad,
+      // tall tap target that is hard to miss when backing out of a song.
+      const contentsBtnX = MARGIN - sc(12);
+      const contentsBtnY = sc(16);
+      const contentsBtnW = Math.min(sc(280), PAGE_W - 2 * MARGIN + sc(24));
+      const contentsBtnH = sc(68);
+      drawButtonLink(contentsBtnX, contentsBtnY, contentsBtnW, contentsBtnH, meta.tocPageNumber, sc(14));
+      doc.setFont('helvetica','bold'); doc.setFontSize(sc(24));
       doc.setTextColor(...palette.accent);
-      doc.textWithLink('<< Contents', MARGIN, sc(44), { pageNumber: meta.tocPageNumber });
-      // generous tap target around the link text
-      doc.link(MARGIN - sc(8), sc(22), sc(150), sc(40), { pageNumber: meta.tocPageNumber });
+      doc.textWithLink(
+        '<< Contents', contentsBtnX + contentsBtnW / 2, contentsBtnY + contentsBtnH / 2 + sc(8),
+        { align:'center', pageNumber: meta.tocPageNumber }
+      );
 
       const songTitle = p.song.group.name || 'Untitled Song';
       const artist = displayArtists(p.song.group);
@@ -12175,24 +12279,54 @@ async function generatePerformancePdf(mode, deviceId, orientationId, selectedGro
       return;
     }
 
-    doc.setFont('helvetica','bold'); doc.setFontSize(sc(15));
+    // Section-page Contents button geometry is settled first so the song
+    // title can shrink/trim into the space beside it on narrow pages.
+    const contentsBtnX = MARGIN - sc(12);
+    const contentsBtnY = sc(10);
+    const contentsBtnW = sc(158);
+    const contentsBtnH = sc(42);
+    let sectionTitle = '[' + displaySectionName(p.section) + ']';
+    if (p.totalChunks > 1) sectionTitle += ` (${p.chunkIndex + 1}/${p.totalChunks})`;
+    doc.setFont('helvetica','bold'); doc.setFontSize(sc(20));
+    const sectionTitleW = doc.getTextWidth(sectionTitle);
+    const besideButtonW = PAGE_W - MARGIN -
+      (onlySectionId ? MARGIN : contentsBtnX + contentsBtnW + sc(12));
+    // On narrow pages there is not enough room beside the button for a
+    // readable song title, so it moves down beside the section title.
+    const songHeaderBesideSection = !onlySectionId && besideButtonW < sc(110);
+    const maxSongHeaderW = songHeaderBesideSection
+      ? PAGE_W - 2 * MARGIN - sectionTitleW - sc(12)
+      : besideButtonW;
+    doc.setFont('helvetica','bold');
+    let songHeaderSize = sc(songHeaderBesideSection ? 13 : 15);
+    doc.setFontSize(songHeaderSize);
     doc.setTextColor(...palette.text);
-    doc.text(p.song.group.name || 'Untitled Song', PAGE_W - MARGIN, sc(40), { align:'right' });
+    const songHeader = p.song.group.name || 'Untitled Song';
+    while (songHeaderSize > sc(10) && doc.getTextWidth(songHeader) > maxSongHeaderW){
+      songHeaderSize -= Math.max(1, sc(1));
+      doc.setFontSize(songHeaderSize);
+    }
+    doc.text(
+      fitPdfText(songHeader, maxSongHeaderW), PAGE_W - MARGIN,
+      sc(songHeaderBesideSection ? 75 : 38), { align:'right' }
+    );
 
-    doc.setFont('helvetica','bold'); doc.setFontSize(sc(16));
-    doc.setTextColor(...palette.accent);
     if (!onlySectionId){
-      // no set list exists in section-preview mode, so there is nothing to link back to
-      doc.textWithLink('<< Contents', MARGIN, sc(44), { pageNumber: meta.tocPageNumber });
-      // generous tap target around the link text
-      doc.link(MARGIN - sc(8), sc(22), sc(150), sc(40), { pageNumber: meta.tocPageNumber });
+      // no set list exists in section-preview mode, so there is nothing to link back to.
+      // A touch more padding than the old invisible target, kept clear of
+      // the section title below.
+      drawButtonLink(contentsBtnX, contentsBtnY, contentsBtnW, contentsBtnH, meta.tocPageNumber, sc(11));
+      doc.setFont('helvetica','bold'); doc.setFontSize(sc(16));
+      doc.setTextColor(...palette.accent);
+      doc.textWithLink(
+        '<< Contents', contentsBtnX + contentsBtnW / 2, sc(38),
+        { align:'center', pageNumber: meta.tocPageNumber }
+      );
     }
 
     doc.setFont('helvetica','bold'); doc.setFontSize(sc(20));
     doc.setTextColor(...palette.text);
-    let title = '[' + displaySectionName(p.section) + ']';
-    if (p.totalChunks > 1) title += ` (${p.chunkIndex + 1}/${p.totalChunks})`;
-    doc.text(title, MARGIN, sc(75));
+    doc.text(sectionTitle, MARGIN, sc(75));
     const pTinfo = sectionTransposeInfo(p.section);
     if (pTinfo){
       doc.setFont('helvetica','normal'); doc.setFontSize(sc(11));
@@ -12281,8 +12415,12 @@ async function generatePerformancePdf(mode, deviceId, orientationId, selectedGro
       if (dir < 0) doc.triangle(cx - arrowHW, arrowCy, cx + arrowHW, arrowCy - arrowHH, cx + arrowHW, arrowCy + arrowHH, 'F');
       else doc.triangle(cx + arrowHW, arrowCy, cx - arrowHW, arrowCy - arrowHH, cx - arrowHW, arrowCy + arrowHH, 'F');
     };
-    const navLinkRect = (x, w, pageNumber) => {
-      doc.link(x - sc(8), navY - navSize * 1.6, w + sc(16), navSize * 2.2, { pageNumber });
+    const navButton = (x, w, pageNumber) => {
+      const bx = x - sc(8);
+      const by = navY - navSize * 1.6;
+      const bw = w + sc(16);
+      const bh = navSize * 2.2;
+      drawButtonLink(bx, by, bw, bh, pageNumber, bh / 2);
     };
 
     if (p.prevNav){
@@ -12290,10 +12428,10 @@ async function generatePerformancePdf(mode, deviceId, orientationId, selectedGro
       const nameW = doc.getTextWidth(name);
       const arrowCx = MARGIN + arrowHW;
       const textX = MARGIN + arrowHW * 2 + navGap;
+      navButton(MARGIN, arrowHW * 2 + navGap + nameW, p.prevNav.pageNumber);
       drawNavArrow(arrowCx, -1);
-      doc.setTextColor(...palette.muted);
+      doc.setTextColor(...palette.text);
       doc.textWithLink(name, textX, navY, { pageNumber: p.prevNav.pageNumber });
-      navLinkRect(MARGIN, arrowHW * 2 + navGap + nameW, p.prevNav.pageNumber);
     }
     if (p.nextNav){
       const name = fitNavName(p.nextNav.name);
@@ -12301,10 +12439,10 @@ async function generatePerformancePdf(mode, deviceId, orientationId, selectedGro
       const totalW = nameW + navGap + arrowHW * 2;
       const textX = PAGE_W - MARGIN - totalW;
       const arrowCx = textX + nameW + navGap + arrowHW;
-      doc.setTextColor(...palette.muted);
-      doc.textWithLink(name, textX, navY, { pageNumber: p.nextNav.pageNumber });
+      navButton(textX, totalW, p.nextNav.pageNumber);
       drawNavArrow(arrowCx, 1);
-      navLinkRect(textX, totalW, p.nextNav.pageNumber);
+      doc.setTextColor(...palette.text);
+      doc.textWithLink(name, textX, navY, { pageNumber: p.nextNav.pageNumber });
     } else {
       // last section page of the song — no next section, so mark the end
       const label = '[End]';
