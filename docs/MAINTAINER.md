@@ -480,7 +480,7 @@ live in the maintainer's `setbook-qa/` workspace: `regression-test.js`
 (57 checks), `section-names-test.js` (32), `ux-top5-test.js` (28),
 `row-drag-test.js` (24), `polish4-test.js` (27),
 `mobile-drawer-test.js` (14), `snapshot-test.js` (33),
-`pdf-toc-links-test.js` (10), `tag-filter-test.js` (18),
+`pdf-toc-links-test.js` (17), `tag-filter-test.js` (18),
 `export-filtered-test.js` (12), `song-details-test.js` (33),
 `pdf-redownload-test.js` (11), `recovery-relink-test.js` (13),
 `filter-panel-test.js` (68), `pull-refresh-test.js` (14),
@@ -493,7 +493,7 @@ live in the maintainer's `setbook-qa/` workspace: `regression-test.js`
 `section-autoconvert-test.js` (33), `auto-period-test.js` (12),
 `picker-filter-test.js` (9), `import-feedback-test.js` (8),
 `pdf-preview-test.js` (32), `section-pdf-preview-test.js` (19),
-`deleted-songs-test.js` (22), `suffix-scroll-test.js` (17) — 34 suites, 870 checks in total. A refactor that changes no user-visible
+`deleted-songs-test.js` (22), `suffix-scroll-test.js` (17) — 34 suites, 877 checks in total. A refactor that changes no user-visible
 behavior does not require a documentation update beyond this file's own
 revision note.
 
@@ -894,6 +894,23 @@ video edit button reads `+ Add link` / `✎ Edit link` (instead of bare
 card page render `buildFilterEmptyState()` with inline `Clear filters`
 and `+ New song` buttons. Regression 289/289 (+12 in suite
 `song-list-ux-7`), external 65-song corpus 386/386, MCP 14/14.
+
+**Revision note (2026-12-12, Performance PDF button navigation + branded
+contents):** every tappable Performance PDF link now has a visible rounded
+button surface that exactly matches its link rectangle: contents rows,
+contents prev/next, section prev/next, and both Contents buttons. Song title
+pages get a deliberately oversized Contents button (24pt-scaled type,
+280×68 design units, capped to the content width); chord/lyric pages keep
+16pt-scaled type with slightly roomier padding (158×42, up from the old
+invisible 150×40 target) and stay clear of the section title. The contents
+uses strict black-and-white branding — inverted masthead with the vector
+open-book SetBook mark, monochrome row buttons, and black/white page-number
+pills — in both light and dark modes. Narrow pages shrink the masthead/row
+titles before trimming, and the section-page song title moves beside the
+section title when there is not enough room beside the Contents button.
+`pdf-toc-links-test.js` now covers the button surfaces, sizes, masthead,
+mark, and pills (17/17); security 24/24 and transpose-spacing 13/13 also
+pass, with rendered iPad light/dark and iPhone portrait pages inspected.
 
 ---
 
